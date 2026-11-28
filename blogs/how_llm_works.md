@@ -159,7 +159,7 @@ The embedding matrix maps each token ID to a vector based on *what* the token is
 final_embedding[i] = token_embedding[i] + position_encoding[i]
 ```
 
-Now "bank" at position 2 has a slightly different vector than "bank" at position 5, and the model can learn that word order matters. Granite 4.2 uses **RoPE (Rotary Position Embeddings)** — instead of adding a separate vector, it rotates the Q and K vectors by an angle proportional to their position, so the attention score naturally encodes the distance between two tokens.
+Now "bank" at position 2 has a slightly different vector than "bank" at position 5, and the model can learn that word order matters.
 
 **Flow:** Prompt → Token numerical mapping → Embedding corresponding to Token ID → Positional Encoding
 
@@ -205,22 +205,24 @@ Every token simultaneously produces all three — a Query, a Key, and a Value. N
 | loan | Q_loan | K_loan | V_loan |
 | . | Q_. | K_. | V_. |
 
-Now when computing attention for "bank", its query (`Q_bank`) gets matched against *every* key — including its own:
+**Causal Masking:** LLMs use causal (left-to-right) attention — a token can only attend to tokens at its position or earlier, never to future tokens. This is enforced by a **causal mask** that blocks attention to later positions. So when computing attention for "bank" (position 2), it can only see "The" and itself — not "approved", "my", "loan", or ".":
 
 ```
-Q_bank × K_the      → score
-Q_bank × K_bank     → score  ← attends to itself
-Q_bank × K_approved → score
-Q_bank × K_my       → score
-Q_bank × K_loan     → score
-Q_bank × K_.        → score
+Q_the  × [K_the, ✗,      ✗,          ✗,    ✗,      ✗ ]
+Q_bank × [K_the, K_bank,  ✗,          ✗,    ✗,      ✗ ]
+Q_appr × [K_the, K_bank,  K_approved, ✗,    ✗,      ✗ ]
+Q_my   × [K_the, K_bank,  K_approved, K_my, ✗,      ✗ ]
+Q_loan × [K_the, K_bank,  K_approved, K_my, K_loan, ✗ ]
+Q_.    × [K_the, K_bank,  K_approved, K_my, K_loan, K_.]
+
+✗ = masked (blocked by causal mask)
 ```
 
-And the same thing happens for every other token too. "The" also runs its query against all 6 keys. "loan" does the same. Every token is both asking (via Q) and answering (via K and V) at the same time.
+Only the last token "." sees the entire sentence. Each earlier token builds its understanding from what came before it, never peeking ahead. This is what makes LLMs autoregressive — they process left to right, one token at a time, which is also why KV caching works (a token's K and V never change based on what comes after it).
 
 Self-attention to itself matters because sometimes a token's own identity is the most relevant signal. Think of "I am what I am" — the second "I" needs to attend to itself and to the first "I" to understand they're co-referential.
 
-There are 6 tokens and in `Granite4.2:3b` 40 attention heads are present. What is *attention heads?* **Attention heads** are like teeth in your mouth where each teeth will chew the food(token) you are eating. That means "bank" will be processed by all 40 heads and gets matched against different keys and its value. The Key-Value pair differs based on models, it can be equivalent to number of attention heads, or less. In current model, only 8 KV pair are there means 5 attention heads has to share one KV(Key-Value) pair.
+There are 6 tokens and in `Granite4.2:3b` 40 attention heads are present. What is *attention heads?* **Attention heads** are like teeth in your mouth where each teeth will chew the food(token) you are eating. That means "bank" will be processed by all 40 heads and gets matched against different keys and its value. The number of KV heads differs based on models — it can be equal to the number of attention heads, or less. In current model, only 8 KV heads are there, meaning 5 attention heads share one KV (Key-Value) head. This is called **Grouped Query Attention (GQA)**.
 
 **What is happening by matching query against keys?**
 The initial embedding of token does not correlate with other tokens. Here when a query matched against KV, it generates **attention weights** and based on weights model understand which token is more related to what. Example:
@@ -270,7 +272,7 @@ Token? Again? Yes, whatever model output, it is also a token for it.
 
 **Sampling:** Selecting the next token. Chooses a token probabilistically but based on controls can allow less likely candidates to be selected.
 Two important controls are:
-- **Temperature:** It tells which candidate to select. Lower the value(< 0.3), it allows for the highest probabilistic candidate only. Higher the value, it allows low probabilistic candidate too.
+- **Temperature:** Controls how sharp or flat the probability distribution is. It scales the logits *before* softmax. Lower values (e.g. 0.2) make the distribution sharper — the highest-probability token dominates and the output becomes more predictable. Higher values (e.g. 1.5) flatten the distribution — lower-probability tokens get a better chance, making the output more creative and varied.
 - **Top-P**: Restricts sampling to the smallest group of highest probability tokens whose cumulative probability reaches the configured threshold.
 
 Now, Large is generated but still it has to find the LM value? For this model will use "Large" token embedding and match it against KV pair and goes through same 40 transformer layer. KV pair does have cache from the previous iteration and when large gets matched, the new representation also get stored in the cache. This method is called **Autoregressive Generation** where each newly generated token becomes part of the context for predicting the next token.
@@ -278,10 +280,10 @@ Now, Large is generated but still it has to find the LM value? For this model wi
 > **What happens when "Large" re-enters the Transformer?**
 > Q_large, K_large, and V_large are computed fresh from the "Large" embedding. K_large and V_large get appended to the KV Cache, which already holds the keys and values from all previous tokens (the entire prompt + any previously generated tokens). Then only Q_large is matched against all cached keys — the previous tokens' queries (Q_the, Q_bank, etc.) are not recomputed. Their attention was already calculated during their own step. This is the whole point of the cache — you don't redo work. Without it, every new token would require reprocessing the entire sequence, and generation would get quadratically slower as the output grows.
 >
-> This works because of **causal (decoder-only) attention** — each token can only attend to tokens at its position or earlier, never to future tokens. A token's K and V never change based on what comes after it, which is what makes the cache valid.
+> This works because of **causal masking** (explained above) — a token's K and V never change based on what comes after it, which is what makes the cache valid.
 
 The diagram below shows the complete flow from prompt to output, including the autoregressive loop:
 
 ![LLM Flow: From Prompt to Output](blogs/llm_flow.svg)
 
-GitHub Repo - [Superintelligence/llm](https://github.com/navsin189/superintelligence/blob/main/llm/tokernizer.py)
+GitHub Repo - [Superintelligence/llm](https://github.com/navsin189/superintelligence/blob/main/llm/tokenizer.py)
