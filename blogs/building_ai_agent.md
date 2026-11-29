@@ -1,5 +1,20 @@
 ## Building an AI Agent with MCP and a Local LLM
 
+### Table of Contents
+- [What I was trying to understand?](#what-i-was-trying-to-understand)
+- [From the beginning](#from-the-beginning)
+- [MCP Server and Client](#mcp-server-and-client)
+- [Examples](#examples)
+  - [MCP Server](#mcp-server)
+  - [MCP Client](#mcp-client)
+  - [LLM With MCP](#llm-with-mcp)
+    - [Provide tools to Ollama](#provide-tools-to-ollama)
+    - [Call Ollama](#call-ollama)
+    - [Define System Prompt and Take User Prompt](#define-system-prompt-and-take-user-prompt)
+    - [Output](#output)
+    - [You can use open-source MCP servers too](#you-can-use-open-source-mcp-servers-too)
+- [What's Next?](#whats-next)
+
 ### What I was trying to understand?
 One of my peers was working on report automation where he was getting data from one agent and then using JIRA MCP, creating tickets for the teams. I was flabbergasted — this is some kind of automation which I have never used. I know how LLMs work, AI agents, the OpenAI hype but never seen someone using it in front of me. I became curious, which led to this blog.
 
