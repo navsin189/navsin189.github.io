@@ -271,17 +271,31 @@ The LLM has now processed the inputs. Everything up to this point — tokenizati
 
 **Flow:** Prompt → Token numerical mapping → Embedding corresponding to Token ID → Positional Encoding → Transformers (Self attention via Q, K, V → FFN) → generates meaningful embeddings
 
+**Note:** After passing through all 40 transformer layers, the model holds a matrix of 6 rows (one per token in our example) × 2,560 columns. Because Row 6 (the last token ".") is the only vector that has attended to the complete prompt (thanks to causal masking), the model slices out just Row 6 — a single vector of 2,560 numbers.
 
 #### Generate Output
 This is the **Decode** phase — the model generates tokens one at a time.
 
 **User Prompted:** What is the full form of LLM?
 
-After processing the prompt through its Transformer layers, the model produces a set of scores called **logits** for possible next tokens.
+After processing the prompt through its Transformer layers, the model produces a set of scores called **logits** for possible next tokens. Token? Again? Yes, whatever the model outputs is also a token.
 
-Token? Again? Yes, whatever the model outputs is also a token.
+**Logits:** Deciding what comes next. The model's final layer produces a score for every token in its vocabulary — all 100,352 of them — in a single matrix multiplication. It doesn't search or filter; every token gets a score simultaneously. These scores are called **logits**. The highest-scoring tokens are the ones the model considers most likely to come next. 
 
-**Logits:** Deciding what comes next. The model's final layer produces a score for every token in its vocabulary — all 100,352 of them — in a single matrix multiplication. It doesn't search or filter; every token gets a score simultaneously. These scores are called **logits**. The highest-scoring tokens are the ones the model considers most likely to come next. Example:
+**`lm_head`:** A giant table inside the model weights containing 100,352 columns — one column of 2,560 learned numbers for every single token in Granite's vocabulary.
+
+| H | S | ubernetes | ... | 100,352 token |
+| -------- | -------- | -------- | -------- | -------- |
+| H_em1 | S_em1 | ubernetes_em1 | ..._em1 | 100352_em1 |
+| H_em2 | S_em2 | ubernetes_em2 | ..._em2 | 100352_em2 |
+| H_em3 | S_em3 | ubernetes_em3 | ..._em3 | 100352_em3 |
+| H_em4 | S_em4 | ubernetes_em4 | ..._em4 | 100352_em4 |
+| ... | ... | ... | ... | ... |
+| H_em2560 | S_em2560 | ubernetes_em2560 | ..._em2560 | 100352_em2560 |
+
+Now, the Row 6 embedding `[1 × 2560]` gets multiplied with the above table `[1 × 2560] × [2560 × 100352]` = `[1 × 100352]` and the output of each multiplication is a **logit**.
+
+Example:
 | Vocabulary | Logits |
 | -------- | -------- |
 | Large | 8.2 |
